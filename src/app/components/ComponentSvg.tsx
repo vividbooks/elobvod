@@ -1479,20 +1479,16 @@ function RealisticContent({
       const accent = '#1e1b4b';
       const rim = '#0f172a';
       const selRight = isOn; // false=left, true=right
+      const active = isEnergized && Math.abs(current) > 1e-9;
       return (
         <>
           {/* Card */}
           <g transform={ledgeT}>
+            {/* Bottom ledge (like battery tile) */}
+            <rect x="-114" y="-75" width="170" height="170" rx="16" fill={active ? "#59a2ff" : "#cbd5e1"} opacity="0.95" />
+            <rect x="-114" y="-75" width="170" height="170" rx="16" fill="none" stroke={active ? "#216de8" : "#94a3b8"} strokeWidth="3" opacity="0.35" />
             <rect x="-114" y="-90" width="170" height="170" rx="16" fill="#ffffff" />
             <rect x="-114" y="-90" width="170" height="170" rx="16" fill="none" stroke={rim} strokeWidth="3" opacity="0.18" />
-            <rect x="-114" y="-75" width="170" height="170" rx="16" fill={accent} opacity="0.18" />
-          </g>
-
-          {/* Body (centered around the left/right terminals at y=-9) */}
-          <g>
-            <rect x="-84" y="-35" width="130" height="60" rx="14" fill="#0b1220" opacity="0.12" />
-            <rect x="-88" y="-39" width="130" height="60" rx="14" fill="#e5e7eb" stroke="#94a3b8" strokeWidth="2.4" />
-            <rect x="-84" y="-29" width="116" height="40" rx="12" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.6" />
           </g>
 
           {/* Terminals + leads */}
