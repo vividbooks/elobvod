@@ -6,7 +6,7 @@ import React from 'react';
 // bulb     = slabá  4,5 V  – šedá základna
 // bulb2    = střední 9 V   – modrá základna
 // bulb3    = silná  12 V   – červená základna
-export type ComponentType = 'battery' | 'battery2' | 'battery3' | 'bulb' | 'bulb2' | 'bulb3' | 'resistor' | 'resistor2' | 'resistor3' | 'switch' | 'ammeter' | 'voltmeter' | 'potentiometer' | 'led' | 'led2' | 'led3' | 'npn';
+export type ComponentType = 'battery' | 'battery2' | 'battery3' | 'bulb' | 'bulb2' | 'bulb3' | 'resistor' | 'resistor2' | 'resistor3' | 'switch' | 'switch2' | 'ammeter' | 'voltmeter' | 'potentiometer' | 'led' | 'led2' | 'led3' | 'npn';
 export type ViewMode = 'schema' | 'realistic';
 // Stav žárovky: off → dim → on → bright → broken (cykluje kliknutím)
 export type BulbState = 'off' | 'dim' | 'on' | 'bright' | 'broken';
@@ -62,6 +62,7 @@ const COMP_PATH_LENGTHS: Partial<Record<ComponentType, { left: number; right: nu
   led3:     { left: 20.6, right: 20.6 },
   npn:      { left: 13.7, right: 12.4 },
   switch:   { left: 12.7, right:  7.5 },
+  switch2:  { left: 12.7, right:  7.5 },
   ammeter:  { left: 13.6, right: 22.5 },
   voltmeter:{ left: 13.6, right: 22.5 },
 };
@@ -130,6 +131,10 @@ const COMP_WIRE_PATHS: Partial<Record<ComponentType, { left: string; right: stri
     right: 'M 118.0041,51.1703 L 153.0041,51.1703',
   },
   switch: {
+    left:  'M -114.3074,-10.0235 C -102.3074,-10.0235 -108.3074,15.3708 -80.3074,1.3708',
+    right: 'M 42.343,-25.5627 C 52.343,-26.5627 46.0337,-8.7459 55.0278,-8.4209',
+  },
+  switch2: {
     left:  'M -114.3074,-10.0235 C -102.3074,-10.0235 -108.3074,15.3708 -80.3074,1.3708',
     right: 'M 42.343,-25.5627 C 52.343,-26.5627 46.0337,-8.7459 55.0278,-8.4209',
   },
@@ -219,6 +224,7 @@ const LEDGE_CENTERS: Record<ComponentType, [number, number]> = {
   bulb:         [68, 88], bulb2:        [68, 88], bulb3:        [68, 88],
   battery:      [36, 54], battery2:     [61, 55], battery3:     [65, 56],
   switch:       [-30, -9],
+  switch2:      [-30, -9],
   ammeter:      [68, 67], voltmeter:    [68, 67],
 };
 
@@ -238,6 +244,7 @@ const TILE_VIEWBOXES: Record<ComponentType, string> = {
   battery2: '-24 -30 170 170',   // 9 V – karta x od -24, vývody y≈51.3
   battery3: '-20 -29 170 170',   // 12 V – karta x od -20, vývody y≈52
   switch:   '-115 -94 170 170', // vývody x�����114/+55, y≈−9
+  switch2:  '-115 -94 170 170', // stejné jako switch (alternativní varianta v paletě)
   ammeter:  '-17 -18 170 170',
   voltmeter:'-17 -18 170 170',
 };
@@ -268,7 +275,19 @@ export function RealisticTile({
       viewBox={TILE_VIEWBOXES[type]}
       style={{ overflow: 'visible' }}
     >
-      <RealisticContent type={type} isOn={isOn} bulbState={bulbState} voltage={voltage} resistance={resistance} wiperPosition={wiperPosition} ledBrightness={ledBrightness} rotation={rotation} showBulbNominal={showBulbNominal} />
+      <RealisticContent
+        type={type}
+        isOn={isOn}
+        bulbState={bulbState}
+        isEnergized={isEnergized}
+        current={current}
+        voltage={voltage}
+        resistance={resistance}
+        wiperPosition={wiperPosition}
+        ledBrightness={ledBrightness}
+        rotation={rotation}
+        showBulbNominal={showBulbNominal}
+      />
       {/* Electrons in components – disabled */}
     </svg>
   );
@@ -503,7 +522,31 @@ function VoltmeterTile({ voltage = 0, rotation = 0 }: { voltage?: number; rotati
 }
 
 /* ─── Úplný obsah každé dlaždice (karta + součástka) ─── */
-function RealisticContent({ type, isOn, bulbState, voltage, resistance, wiperPosition, ledBrightness, rotation = 0, showBulbNominal = false }: { type: ComponentType; isOn: boolean; bulbState?: BulbState; voltage?: number; resistance?: number; wiperPosition?: number; ledBrightness?: number; rotation?: number; showBulbNominal?: boolean }) {
+function RealisticContent({
+  type,
+  isOn,
+  bulbState,
+  isEnergized = false,
+  current = 0,
+  voltage,
+  resistance,
+  wiperPosition,
+  ledBrightness,
+  rotation = 0,
+  showBulbNominal = false,
+}: {
+  type: ComponentType;
+  isOn: boolean;
+  bulbState?: BulbState;
+  isEnergized?: boolean;
+  current?: number;
+  voltage?: number;
+  resistance?: number;
+  wiperPosition?: number;
+  ledBrightness?: number;
+  rotation?: number;
+  showBulbNominal?: boolean;
+}) {
   const [lcx, lcy] = LEDGE_CENTERS[type] ?? [68, 55];
   const ledgeT = rotation ? `rotate(${-rotation}, ${lcx}, ${lcy})` : undefined;
   
@@ -1336,7 +1379,7 @@ function RealisticContent({ type, isOn, bulbState, voltage, resistance, wiperPos
         </>
       );
 
-    /* ══ PŘEPÍNAČ ══ */
+    /* ══ VYPÍNAČ ══ */
     case 'switch': {
       // ON: zelená karta+slider | OFF: červená karta+slider
       const swAccent  = isOn ? '#00e358' : '#f03b50';
@@ -1427,6 +1470,175 @@ function RealisticContent({ type, isOn, bulbState, voltage, resistance, wiperPos
           <path fill="none" stroke="#ad0404" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round"
             d={isOn ? "M55.0278,-8.4209c-8.9941,-.325-2.6848-18.1418-12.6848-17.1418"
                     : "M54.7026,-9.4875c-8.9941,-.325-2.6848-18.1418-12.6848-17.1418"}/>
+        </>
+      );
+    }
+    /* ══ PŘEPÍNAČ (SPDT) ══ */
+    case 'switch2': {
+      // New tile from scratch: SPDT toggle with 3 terminals and a pivoting arm.
+      const accent = '#1e1b4b';
+      const rim = '#0f172a';
+      const selRight = isOn; // false=left, true=right
+      return (
+        <>
+          {/* Card */}
+          <g transform={ledgeT}>
+            <rect x="-114" y="-90" width="170" height="170" rx="16" fill="#ffffff" />
+            <rect x="-114" y="-90" width="170" height="170" rx="16" fill="none" stroke={rim} strokeWidth="3" opacity="0.18" />
+            <rect x="-114" y="-75" width="170" height="170" rx="16" fill={accent} opacity="0.18" />
+          </g>
+
+          {/* Body (centered around the left/right terminals at y=-9) */}
+          <g>
+            <rect x="-84" y="-35" width="130" height="60" rx="14" fill="#0b1220" opacity="0.12" />
+            <rect x="-88" y="-39" width="130" height="60" rx="14" fill="#e5e7eb" stroke="#94a3b8" strokeWidth="2.4" />
+            <rect x="-84" y="-29" width="116" height="40" rx="12" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.6" />
+          </g>
+
+          {/* Terminals + leads */}
+          {(() => {
+            // coordinates in the existing viewBox space
+            // NOTE: switch2 tile uses viewBox "-115 -94 170 170" → visual center x ≈ -30.
+            // Keep COM exactly in the middle of the tile.
+            // Tile edge centers for viewBox "-115 -94 170 170":
+            // left  = (-115, -9), right = (55, -9), bottom = (-30, 76)
+            const com = { x: -30, y: 76 };     // COM pin down (centered)
+            const left = { x: -115, y: -9 };   // left throw (tile edge center)
+            const right = { x: 55, y: -9 };    // right throw (tile edge center)
+            const tgt = selRight ? right : left;
+            const active = isEnergized && Math.abs(current) > 1e-9;
+            const CLR_ON = '#ad0404';
+            const CLR_OFF = '#9ca3af';
+            const comClr = active ? CLR_ON : CLR_OFF;
+            const leftClr = active && !selRight ? CLR_ON : CLR_OFF;
+            const rightClr = active && selRight ? CLR_ON : CLR_OFF;
+
+            const lead = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+              const d = (from.x === to.x || from.y === to.y)
+                ? `M ${from.x} ${from.y} L ${to.x} ${to.y}`
+                : `M ${from.x} ${from.y} C ${from.x + 18} ${from.y} ${to.x - 18} ${to.y} ${to.x} ${to.y}`;
+              return (
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="#ad0404"
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              );
+            };
+
+            const post = (p: { x: number; y: number }, active: boolean) => (
+              <g>
+                <circle cx={p.x} cy={p.y} r="7.5" fill="rgba(15,23,42,0.10)" />
+                <circle cx={p.x} cy={p.y} r="5.2" fill={active ? '#111827' : '#334155'} opacity={active ? 1 : 0.55} />
+                <circle cx={p.x - 1.2} cy={p.y - 1.2} r="2.2" fill="rgba(255,255,255,0.65)" />
+              </g>
+            );
+
+            return (
+              <>
+                {/* wire stubs INSIDE the tile (no overhang outside) */}
+                <path
+                  d={`M ${left.x} ${left.y} L ${left.x + 20} ${left.y}`}
+                  fill="none"
+                  stroke={leftClr}
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d={`M ${right.x} ${right.y} L ${right.x - 20} ${right.y}`}
+                  fill="none"
+                  stroke={rightClr}
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d={`M ${com.x} ${com.y} L ${com.x} ${com.y - 20}`}
+                  fill="none"
+                  stroke={comClr}
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                {/* posts */}
+                {post(com, active)}
+                {post(left, active && !selRight)}
+                {post(right, active && selRight)}
+
+                {/* switching visualization: slider + internal connection */}
+                <g>
+                  {/* internal connection (COM → selected throw) */}
+                  <line
+                    x1={com.x}
+                    y1={com.y - 20}
+                    x2={selRight ? (right.x - 16) : (left.x + 16)}
+                    y2={left.y}
+                    stroke={active ? '#111827' : '#9ca3af'}
+                    strokeWidth="4.2"
+                    strokeLinecap="round"
+                    opacity="0.8"
+                  />
+                  <circle cx={com.x} cy={com.y - 20} r="4.2" fill="#111827" opacity="0.55" />
+                  <circle
+                    cx={selRight ? (right.x - 16) : (left.x + 16)}
+                    cy={left.y}
+                    r="3.2"
+                    fill="#111827"
+                    opacity="0.65"
+                  />
+
+                  {/* slider track (like on the photo) */}
+                  <rect
+                    x={-50}
+                    y={-60}
+                    width={40}
+                    height={18}
+                    rx={6}
+                    fill="#e5e7eb"
+                    stroke="#94a3b8"
+                    strokeWidth="2"
+                    opacity="0.95"
+                  />
+                  <rect
+                    x={-46}
+                    y={-56}
+                    width={32}
+                    height={10}
+                    rx={4}
+                    fill="#cbd5e1"
+                    opacity="0.9"
+                  />
+
+                  {/* slider knob moves left/right */}
+                  <rect
+                    x={selRight ? -32 : -48}
+                    y={-64}
+                    width={18}
+                    height={26}
+                    rx={5}
+                    fill="#111827"
+                    opacity="0.9"
+                  />
+                  <rect
+                    x={(selRight ? -32 : -48) + 3}
+                    y={-61}
+                    width={12}
+                    height={20}
+                    rx={4}
+                    fill="#334155"
+                    opacity="0.9"
+                  />
+                </g>
+
+                {/* no labels on tile */}
+              </>
+            );
+          })()}
         </>
       );
     }
@@ -1552,6 +1764,24 @@ function SchemaSymbol({ type, isOn, bulbState, current = 0, voltage, resistance,
           <line x1="10" y1="0" x2={L} y2="0" stroke={C} strokeWidth="2" />
         </g>
       );
+    case 'switch2': {
+      // SPDT: COM at bottom (0,10) switches to left (-10,0) or right (10,0)
+      const com = { x: 0, y: 10 };
+      const left = { x: -10, y: 0 };
+      const right = { x: 10, y: 0 };
+      const tgt = isOn ? right : left;
+      return (
+        <g>
+          <line x1={-L} y1="0" x2={left.x} y2={left.y} stroke={C} strokeWidth="2" />
+          <line x1={right.x} y1={right.y} x2={L} y2={right.y} stroke={C} strokeWidth="2" />
+          <line x1={com.x} y1={com.y} x2={com.x} y2={L} stroke={C} strokeWidth="2" />
+          <circle cx={left.x} cy={left.y} r="3" fill={C} />
+          <circle cx={right.x} cy={right.y} r="3" fill={C} />
+          <circle cx={com.x} cy={com.y} r="3" fill={C} />
+          <line x1={com.x} y1={com.y} x2={tgt.x} y2={tgt.y} stroke={C} strokeWidth="2" />
+        </g>
+      );
+    }
     case 'resistor':
       return (
         <g>
@@ -1767,6 +1997,17 @@ function RealisticSymbol({ type, isOn }: { type: ComponentType; isOn: boolean })
             <line x1="-8" y1="4" x2="6" y2="-12" stroke="#ef4444" strokeWidth="3.5" strokeLinecap="round" />
           )}
           <circle cx="10" cy="4" r="2.5" fill="#eab308" />
+          <line x1="13" y1="0" x2={L} y2="0" stroke="#666" strokeWidth="2" />
+        </g>
+      );
+    case 'switch2':
+      // SPDT: never "off" → no diagonal dash / no yellow indicator dot.
+      return (
+        <g>
+          <line x1={-L} y1="0" x2="-13" y2="0" stroke="#666" strokeWidth="2" />
+          <rect x="-13" y="-3" width="26" height="14" rx="2" fill="#d4d4d8" stroke="#a1a1aa" strokeWidth="1" />
+          <circle cx="-8" cy="4" r="3" fill="#555" />
+          <rect x="-9" y="1" width="19" height="5" rx="1.5" fill="#ef4444" stroke="#b91c1c" strokeWidth="0.5" />
           <line x1="13" y1="0" x2={L} y2="0" stroke="#666" strokeWidth="2" />
         </g>
       );

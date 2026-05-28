@@ -34,7 +34,7 @@ export function encodeCircuit(
     c: components.map(c => [c.type, c.cx, c.cy, c.rotation]),
     w: wires.map(w => w.points.map(p => [p.hx, p.hy])),
     s: components.reduce((acc, c, i) => {
-      if (c.type === 'switch') acc[String(i)] = switchStates[c.id] ?? false;
+      if (c.type === 'switch' || c.type === 'switch2') acc[String(i)] = switchStates[c.id] ?? false;
       return acc;
     }, {} as Record<string, boolean>),
   };

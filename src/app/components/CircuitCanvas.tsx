@@ -50,6 +50,8 @@ const LED2_VF = 2.2;           // V – zelená LED
 const LED3_VF = 3.0;           // V – modrá LED
 const isLedType = (t: string) => t === 'led' || t === 'led2' || t === 'led3';
 const isBatteryType = (t: ComponentType) => t === 'battery' || t === 'battery2' || t === 'battery3';
+const isOnOffSwitch = (t: ComponentType | string): t is 'switch' => t === 'switch';
+const isSpdtSwitch = (t: ComponentType | string): t is 'switch2' => t === 'switch2';
 const isResistorTypeForSchemaLabel = (t: ComponentType) =>
   t === 'resistor' || t === 'resistor2' || t === 'resistor3';
 const getLedVf = (t: string) => t === 'led3' ? LED3_VF : t === 'led2' ? LED2_VF : LED_VF;
@@ -227,6 +229,7 @@ function orthogonalizePath(
 }
 
 function getConnPoints(comp: PlacedComponent): ConnPoint[] {
+  if (comp.type === 'switch2') return getSpdtConnPoints(comp);
   const cx = comp.cx * GRID_SIZE + HALF;
   const cy = comp.cy * GRID_SIZE + HALF;
   const offsets = [{ dx: -HALF, dy: 0 }, { dx: HALF, dy: 0 }];
@@ -237,6 +240,38 @@ function getConnPoints(comp: PlacedComponent): ConnPoint[] {
     x: cx + dx * cos - dy * sin,
     y: cy + dx * sin + dy * cos,
   }));
+}
+
+/** SPDT switch (přepínač): common + two throws. Rotation rotates all terminals. */
+function getSpdtConnPoints(comp: PlacedComponent): ConnPoint[] {
+  const cx = comp.cx * GRID_SIZE + HALF;
+  const cy = comp.cy * GRID_SIZE + HALF;
+  // rotation=0: common on bottom-middle; throws on left-middle & right-middle
+  const offsets = [
+    { dx: 0, dy: HALF },        // common (COM) — down
+    { dx: -HALF, dy: 0 },       // throw A — left
+    { dx: HALF, dy: 0 },        // throw B — right
+  ];
+  const rad = (comp.rotation * Math.PI) / 180;
+  const cos = Math.round(Math.cos(rad));
+  const sin = Math.round(Math.sin(rad));
+  return offsets.map(({ dx, dy }) => ({
+    x: cx + dx * cos - dy * sin,
+    y: cy + dx * sin + dy * cos,
+  }));
+}
+
+function getSpdtTerminalHalfGrid(comp: PlacedComponent): [
+  { hx: number; hy: number },
+  { hx: number; hy: number },
+  { hx: number; hy: number },
+] {
+  const pts = getSpdtConnPoints(comp);
+  return [
+    { hx: Math.round(pts[0].x / HALF), hy: Math.round(pts[0].y / HALF) },
+    { hx: Math.round(pts[1].x / HALF), hy: Math.round(pts[1].y / HALF) },
+    { hx: Math.round(pts[2].x / HALF), hy: Math.round(pts[2].y / HALF) },
+  ];
 }
 
 /** Wiper (third) terminal of potentiometer – bottom of cell when rotation=0 */
@@ -287,6 +322,23 @@ function getTerminalHalfGrid(comp: PlacedComponent): [{ hx: number; hy: number }
     { hx: Math.round(pts[0].x / HALF), hy: Math.round(pts[0].y / HALF) },
     { hx: Math.round(pts[1].x / HALF), hy: Math.round(pts[1].y / HALF) },
   ];
+}
+
+/** Effective conductive terminals for 2-terminal elements (switches included). */
+function getEffectiveTwoTerminalHalfGrid(
+  comp: PlacedComponent,
+  effectiveSwitchStates: Record<string, boolean>,
+): [{ hx: number; hy: number }, { hx: number; hy: number }] | null {
+  if (comp.type === 'switch') {
+    if (!effectiveSwitchStates[comp.id]) return null; // open
+    return getTerminalHalfGrid(comp);
+  }
+  if (comp.type === 'switch2') {
+    const [c, a, b] = getSpdtTerminalHalfGrid(comp);
+    const sel = !!effectiveSwitchStates[comp.id]; // false=A, true=B
+    return [c, sel ? b : a];
+  }
+  return getTerminalHalfGrid(comp);
 }
 
 /**
@@ -395,8 +447,14 @@ function halfGridCenterInTileRect(comp: PlacedComponent, hx: number, hy: number)
 
 /** Všechny svorky, přes které smí drát vstoupit na dlaždici (včetně stírače / báze). */
 function getWireCheckTerminals(comp: PlacedComponent): { hx: number; hy: number }[] {
-  const [t0, t1] = getTerminalHalfGrid(comp);
-  const list: { hx: number; hy: number }[] = [t0, t1];
+  const list: { hx: number; hy: number }[] = [];
+  if (comp.type === 'switch2') {
+    const [c, a, b] = getSpdtTerminalHalfGrid(comp);
+    list.push(c, a, b);
+  } else {
+    const [t0, t1] = getTerminalHalfGrid(comp);
+    list.push(t0, t1);
+  }
   if (comp.type === 'potentiometer') {
     const w = getWiperTerminalHalfGrid(comp);
     if (w) list.push(w);
@@ -451,7 +509,9 @@ function wirePolylineViolatesComponent(
   const termKey = new Set(terminals.map(t => `${t.hx},${t.hy}`));
   const vertKey = new Set(points.map(p => `${p.hx},${p.hy}`));
   const [t0, t1] = getTerminalHalfGrid(comp);
-  const hasBothMainTerminalsInWire =
+  const hasBothMainTerminalsInWire = comp.type === 'switch2'
+    ? false
+    :
     vertKey.has(`${t0.hx},${t0.hy}`) && vertKey.has(`${t1.hx},${t1.hy}`);
 
   let bad = false;
@@ -561,8 +621,13 @@ function mergeJunctionAwareWiresIntoUF(
   for (const comp of components) {
     if (comp.type === 'voltmeter') continue;
     const pts: { hx: number; hy: number }[] = [];
-    const [t0, t1] = getTerminalHalfGrid(comp);
-    pts.push(t0, t1);
+    if (comp.type === 'switch2') {
+      const [c, a, b] = getSpdtTerminalHalfGrid(comp);
+      pts.push(c, a, b);
+    } else {
+      const [t0, t1] = getTerminalHalfGrid(comp);
+      pts.push(t0, t1);
+    }
     if (comp.type === 'potentiometer') {
       const wt = getWiperTerminalHalfGrid(comp);
       if (wt) pts.push(wt);
@@ -598,8 +663,9 @@ function buildElectricalConnectivityUnionFind(
 
   for (const comp of components) {
     if (comp.type === 'voltmeter') continue;
-    if (comp.type === 'switch' && !switchStates[comp.id]) continue;
     if (openCircuitIds?.has(comp.id)) continue;
+    // On/off switch can be open; SPDT switch is always connected to one throw.
+    if (isOnOffSwitch(comp.type) && !switchStates[comp.id]) continue;
     const [t0, t1] = getTerminalHalfGrid(comp);
     if (comp.type === 'potentiometer') {
       const wt = getWiperTerminalHalfGrid(comp);
@@ -609,6 +675,11 @@ function buildElectricalConnectivityUnionFind(
       } else {
         union(nk(t0.hx, t0.hy), nk(t1.hx, t1.hy));
       }
+    } else if (comp.type === 'switch2') {
+      const [c, a, b] = getSpdtTerminalHalfGrid(comp);
+      const sel = !!switchStates[comp.id]; // false=A, true=B
+      const target = sel ? b : a;
+      union(nk(c.hx, c.hy), nk(target.hx, target.hy));
     } else if (comp.type === 'npn') {
       const bt = getBaseTerminalHalfGrid(comp);
       union(nk(t0.hx, t0.hy), nk(t1.hx, t1.hy));
@@ -730,10 +801,17 @@ function runTopologyCheck(
 
   for (const comp of components) {
     if (comp.type === 'voltmeter') continue; // voltmeter has infinite impedance
+    if (comp.type === 'switch2') {
+      const [c, aT, bT] = getSpdtTerminalHalfGrid(comp);
+      const sel = !!effectiveSwitchStates[comp.id]; // false=A, true=B
+      const target = sel ? bT : aT;
+      addEdge(nodeKey(c.hx, c.hy), nodeKey(target.hx, target.hy), comp.id);
+      continue;
+    }
     const [t0, t1] = getTerminalHalfGrid(comp);
     const a = nodeKey(t0.hx, t0.hy);
     const b = nodeKey(t1.hx, t1.hy);
-    if (comp.type === 'switch') {
+    if (isOnOffSwitch(comp.type)) {
       if (effectiveSwitchStates[comp.id]) addEdge(a, b, comp.id);
     } else if (comp.type === 'potentiometer') {
       const wt = getWiperTerminalHalfGrid(comp);
@@ -792,7 +870,18 @@ function runTopologyCheck(
 
     for (const comp of components) {
       if (comp.id === batt.id) continue;
-      if (comp.type === 'switch' && !effectiveSwitchStates[comp.id]) continue;
+    if (isOnOffSwitch(comp.type) && !effectiveSwitchStates[comp.id]) continue;
+      if (comp.type === 'switch2') {
+        const [c, aT, bT] = getSpdtTerminalHalfGrid(comp);
+        const sel = !!effectiveSwitchStates[comp.id];
+        const target = sel ? bT : aT;
+        const ca = norm(nodeKey(c.hx, c.hy));
+        const cb = norm(nodeKey(target.hx, target.hy));
+        if ((vA.has(ca) && vB.has(cb)) || (vA.has(cb) && vB.has(ca))) {
+          activeComponents.add(comp.id);
+        }
+        continue;
+      }
       const [ct0, ct1] = getTerminalHalfGrid(comp);
       const ca = norm(nodeKey(ct0.hx, ct0.hy));
       const cb = norm(nodeKey(ct1.hx, ct1.hy));
@@ -839,8 +928,9 @@ function leafTrimNodes(
   // Pouze hrany součástek – vodivost drátů je v norm() přes mergeJunctionAwareWiresIntoUF
   for (const comp of components) {
     if (comp.type === 'voltmeter') continue; // voltmeter has infinite impedance
-    if (comp.type === 'switch' && !effectiveSwitchStates[comp.id]) continue;
     if (openCircuitIds?.has(comp.id)) continue; // broken bulb / blocked LED = open circuit
+    // On/off switch can be open; SPDT switch is always connected to one throw.
+    if (isOnOffSwitch(comp.type) && !effectiveSwitchStates[comp.id]) continue;
     const [t0, t1] = getTerminalHalfGrid(comp);
     if (comp.type === 'potentiometer') {
       const wt = getWiperTerminalHalfGrid(comp);
@@ -851,6 +941,11 @@ function leafTrimNodes(
       } else {
         addEdge(nodeKey(t0.hx, t0.hy), nodeKey(t1.hx, t1.hy));
       }
+    } else if (comp.type === 'switch2') {
+      const [c, a, b] = getSpdtTerminalHalfGrid(comp);
+      const sel = !!effectiveSwitchStates[comp.id]; // false=A, true=B
+      const target = sel ? b : a;
+      addEdge(nodeKey(c.hx, c.hy), nodeKey(target.hx, target.hy));
     } else if (comp.type === 'npn') {
       const bt = getBaseTerminalHalfGrid(comp);
       addEdge(nodeKey(t0.hx, t0.hy), nodeKey(t1.hx, t1.hy)); // C-E
@@ -907,8 +1002,14 @@ function leafTrimNodes(
   }
   for (const comp of components) {
     if (comp.type === 'voltmeter') continue;
-    const [t0, t1] = getTerminalHalfGrid(comp);
-    const pts = [t0, t1];
+    const pts: { hx: number; hy: number }[] = [];
+    if (comp.type === 'switch2') {
+      const [c, a, b] = getSpdtTerminalHalfGrid(comp);
+      pts.push(c, a, b);
+    } else {
+      const [t0, t1] = getTerminalHalfGrid(comp);
+      pts.push(t0, t1);
+    }
     if (comp.type === 'potentiometer') {
       const wt = getWiperTerminalHalfGrid(comp);
       if (wt) pts.push(wt);
@@ -937,12 +1038,13 @@ function analyzeCircuit(
 } {
   const nodeKey = (hx: number, hy: number) => `${hx},${hy}`;
   const allOn: Record<string, boolean> = {};
-  for (const c of components) { if (c.type === 'switch') allOn[c.id] = true; }
+  for (const c of components) { if (isOnOffSwitch(c.type)) allOn[c.id] = true; }
+  const wiredSwitchStates: Record<string, boolean> = { ...switchStates, ...allOn };
 
   // Use leaf-trim for energized (only true closed loops carry current)
   // Broken bulbs / blocked LEDs act as open circuits for both wired and energized
   let energizedNodes = leafTrimNodes(components, wires, switchStates, openCircuitIds);
-  const wiredNodes     = leafTrimNodes(components, wires, allOn, openCircuitIds);
+  const wiredNodes     = leafTrimNodes(components, wires, wiredSwitchStates, openCircuitIds);
 
   // ── REQUIRE at least one battery in the energized loop ──
   const hasBatteryInLoop = components.some(c => {
@@ -955,10 +1057,16 @@ function analyzeCircuit(
   const wiredComponents     = new Set<string>();
   const energizedComponents = new Set<string>();
   for (const comp of components) {
-    const [t0, t1] = getTerminalHalfGrid(comp);
-    const a = nodeKey(t0.hx, t0.hy);
-    const b = nodeKey(t1.hx, t1.hy);
+    const effW = getEffectiveTwoTerminalHalfGrid(comp, wiredSwitchStates);
+    const effE = getEffectiveTwoTerminalHalfGrid(comp, switchStates);
+    const aW = effW ? nodeKey(effW[0].hx, effW[0].hy) : null;
+    const bW = effW ? nodeKey(effW[1].hx, effW[1].hy) : null;
+    const aE = effE ? nodeKey(effE[0].hx, effE[0].hy) : null;
+    const bE = effE ? nodeKey(effE[1].hx, effE[1].hy) : null;
     if (comp.type === 'potentiometer') {
+      const [t0, t1] = getTerminalHalfGrid(comp);
+      const a = nodeKey(t0.hx, t0.hy);
+      const b = nodeKey(t1.hx, t1.hy);
       const wt = getWiperTerminalHalfGrid(comp);
       const w = wt ? nodeKey(wt.hx, wt.hy) : null;
       // Potentiometer is wired/energized if at least 2 of its 3 terminals are in the set
@@ -967,6 +1075,9 @@ function analyzeCircuit(
       if (wiredCount >= 2) wiredComponents.add(comp.id);
       if (energizedCount >= 2) energizedComponents.add(comp.id);
     } else if (comp.type === 'npn') {
+      const [t0, t1] = getTerminalHalfGrid(comp);
+      const a = nodeKey(t0.hx, t0.hy);
+      const b = nodeKey(t1.hx, t1.hy);
       const bt = getBaseTerminalHalfGrid(comp);
       const base = bt ? nodeKey(bt.hx, bt.hy) : null;
       // NPN is wired/energized if at least 2 of its 3 terminals are in the set
@@ -975,8 +1086,8 @@ function analyzeCircuit(
       if (wiredCount >= 2) wiredComponents.add(comp.id);
       if (energizedCount >= 2) energizedComponents.add(comp.id);
     } else {
-      if (wiredNodes.has(a)     && wiredNodes.has(b))     wiredComponents.add(comp.id);
-      if (energizedNodes.has(a) && energizedNodes.has(b)) energizedComponents.add(comp.id);
+      if (aW && bW && wiredNodes.has(aW) && wiredNodes.has(bW)) wiredComponents.add(comp.id);
+      if (aE && bE && energizedNodes.has(aE) && energizedNodes.has(bE)) energizedComponents.add(comp.id);
     }
   }
 
@@ -1048,7 +1159,9 @@ function computeWireDirections(
 
   // ── Components ──
   for (const comp of components) {
-    const [t0, t1] = getTerminalHalfGrid(comp);
+    const eff = getEffectiveTwoTerminalHalfGrid(comp, switchStates);
+    if (!eff) continue;
+    const [t0, t1] = eff;
     const a = nodeKey(t0.hx, t0.hy);
     const b = nodeKey(t1.hx, t1.hy);
     // For potentiometer/NPN, check if any 2 of 3 terminals are energized
@@ -1277,9 +1390,16 @@ export function CircuitCanvas({
     const superNodeSet = new Set<string>();
     for (const comp of components) {
       if (!energizedComponents.has(comp.id)) continue;
-      const [t0, t1] = getTerminalHalfGrid(comp);
-      superNodeSet.add(ufFind(nodeKey(t0.hx, t0.hy)));
-      superNodeSet.add(ufFind(nodeKey(t1.hx, t1.hy)));
+      if (comp.type === 'switch2') {
+        const [c, a, b] = getSpdtTerminalHalfGrid(comp);
+        superNodeSet.add(ufFind(nodeKey(c.hx, c.hy)));
+        superNodeSet.add(ufFind(nodeKey(a.hx, a.hy)));
+        superNodeSet.add(ufFind(nodeKey(b.hx, b.hy)));
+      } else {
+        const [t0, t1] = getTerminalHalfGrid(comp);
+        superNodeSet.add(ufFind(nodeKey(t0.hx, t0.hy)));
+        superNodeSet.add(ufFind(nodeKey(t1.hx, t1.hy)));
+      }
       // Potentiometer wiper terminal
       if (comp.type === 'potentiometer') {
         const wt = getWiperTerminalHalfGrid(comp);
@@ -1337,9 +1457,11 @@ export function CircuitCanvas({
         // Přeskočit cutoff NPN (otevřený obvod)
         if (comp.type === 'npn' && blockedNpns.has(comp.id)) continue;
         // Otevřený vypínač nevede proud — oba kontakty mohou být v energizedNodes, ale nesmí se modelovat jako TINY_R
-        if (comp.type === 'switch' && !switchStates[comp.id]) continue;
+        if (isOnOffSwitch(comp.type) && !switchStates[comp.id]) continue;
 
-        const [t0, t1] = getTerminalHalfGrid(comp);
+        const eff = getEffectiveTwoTerminalHalfGrid(comp, switchStates);
+        if (!eff) continue;
+        const [t0, t1] = eff;
         const nA = nodeIdx.get(ufFind(nodeKey(t0.hx, t0.hy)))!;
         const nB = nodeIdx.get(ufFind(nodeKey(t1.hx, t1.hy)))!;
 
@@ -1745,7 +1867,8 @@ export function CircuitCanvas({
 
       // Determine which component types have negligible resistance (short-circuit carriers)
       const isLowR = (c: PlacedComponent): boolean => {
-        if (c.type === 'switch') return !!switchStates[c.id];
+        if (isOnOffSwitch(c.type)) return !!switchStates[c.id];
+        if (isSpdtSwitch(c.type)) return true;
         if (c.type === 'ammeter') return true;
         if ((c.type === 'resistor' || c.type === 'resistor2' || c.type === 'resistor3') && bypassedResistors[c.id]) return true;
         return false;
@@ -1765,7 +1888,9 @@ export function CircuitCanvas({
       for (const comp of components) {
         if (comp.type === 'voltmeter') continue;
         if (!isLowR(comp)) continue;
-        const [t0, t1] = getTerminalHalfGrid(comp);
+        const eff = getEffectiveTwoTerminalHalfGrid(comp, switchStates);
+        if (!eff) continue;
+        const [t0, t1] = eff;
         ensure(`${t0.hx},${t0.hy}`).compIds.add(comp.id);
         ensure(`${t1.hx},${t1.hy}`).compIds.add(comp.id);
       }
@@ -1912,7 +2037,9 @@ export function CircuitCanvas({
       if (comp.type === 'voltmeter') continue;
       if (!energizedComponents.has(comp.id)) continue;
 
-      const [t0, t1] = getTerminalHalfGrid(comp);
+      const eff = getEffectiveTwoTerminalHalfGrid(comp, switchStates);
+      if (!eff) continue;
+      const [t0, t1] = eff;
       const k0 = nk(t0.hx, t0.hy);
       const k1 = nk(t1.hx, t1.hy);
 
@@ -2059,7 +2186,7 @@ export function CircuitCanvas({
     // Union through non-source, non-voltmeter components (they are conductors)
     for (const comp of components) {
       if (comp.type === 'voltmeter') continue;
-      if (comp.type === 'switch' && !switchStates[comp.id]) continue;
+      if (isOnOffSwitch(comp.type) && !switchStates[comp.id]) continue;
       if (openCircuitIds?.has(comp.id)) continue; // broken bulb / blocked LED = open circuit
       const isSource = comp.type === 'battery' || comp.type === 'battery2' || comp.type === 'battery3';
       if (!isSource && comp.type !== 'npn') {
@@ -3022,7 +3149,7 @@ export function CircuitCanvas({
       setAmmeterMilliMode(prev => { const next = { ...prev }; delete next[comp.id]; return next; });
       setBypassedResistors(prev => { const next = { ...prev }; delete next[comp.id]; return next; });
       pushHistory({ components: newComponents, wires: cur.wires, switchStates: newSwitch, bulbStates: newBulb });
-    } else if (comp.type === 'switch' && tool === 'select') {
+    } else if ((isOnOffSwitch(comp.type) || isSpdtSwitch(comp.type)) && tool === 'select') {
       setSwitchStates(prev => ({ ...prev, [comp.id]: !prev[comp.id] }));
     } else if ((comp.type === 'bulb' || comp.type === 'bulb2' || comp.type === 'bulb3' || isLedType(comp.type)) && tool === 'select') {
       // Broken bulb/LED → "replace" / fix; unbroken bulb → toggle nominal voltage label per component

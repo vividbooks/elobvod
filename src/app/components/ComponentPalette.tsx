@@ -43,6 +43,8 @@ export function ComponentPalette({ tool, onToolChange, onClearAll, navigationOnl
   const batteryRef = useRef<HTMLDivElement>(null);
   const [bulbOpen, setBulbOpen] = useState(false);
   const bulbRef = useRef<HTMLDivElement>(null);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const switchRef = useRef<HTMLDivElement>(null);
   const [resistorOpen, setResistorOpen] = useState(false);
   const resistorRef = useRef<HTMLDivElement>(null);
   const [ledOpen, setLedOpen] = useState(false);
@@ -53,13 +55,16 @@ export function ComponentPalette({ tool, onToolChange, onClearAll, navigationOnl
 
   // Close submenu on outside click
   useEffect(() => {
-    if (!batteryOpen && !bulbOpen && !resistorOpen && !ledOpen && !meterOpen) return;
+    if (!batteryOpen && !bulbOpen && !switchOpen && !resistorOpen && !ledOpen && !meterOpen) return;
     const handler = (e: MouseEvent) => {
       if (batteryOpen && batteryRef.current && !batteryRef.current.contains(e.target as Node)) {
         setBatteryOpen(false);
       }
       if (bulbOpen && bulbRef.current && !bulbRef.current.contains(e.target as Node)) {
         setBulbOpen(false);
+      }
+      if (switchOpen && switchRef.current && !switchRef.current.contains(e.target as Node)) {
+        setSwitchOpen(false);
       }
       if (resistorOpen && resistorRef.current && !resistorRef.current.contains(e.target as Node)) {
         setResistorOpen(false);
@@ -77,7 +82,7 @@ export function ComponentPalette({ tool, onToolChange, onClearAll, navigationOnl
       document.removeEventListener('mousedown', handler);
       document.removeEventListener('touchstart', handler as EventListener);
     };
-  }, [batteryOpen, bulbOpen, resistorOpen, ledOpen, meterOpen]);
+  }, [batteryOpen, bulbOpen, switchOpen, resistorOpen, ledOpen, meterOpen]);
 
   const toggle = (t: Tool) => {
     if (t === 'select' || t === 'pan') {
@@ -90,6 +95,7 @@ export function ComponentPalette({ tool, onToolChange, onClearAll, navigationOnl
   // Battery group
   const isBatteryActive = tool === 'battery' || tool === 'battery2' || tool === 'battery3';
   const isBulbActive = tool === 'bulb' || tool === 'bulb2' || tool === 'bulb3';
+  const isSwitchActive = tool === 'switch' || tool === 'switch2';
   const isResistorActive = tool === 'resistor' || tool === 'resistor2' || tool === 'resistor3';
   const isLedActive = tool === 'led' || tool === 'led2' || tool === 'led3';
   const isMeterActive = tool === 'ammeter' || tool === 'voltmeter';
@@ -111,6 +117,10 @@ export function ComponentPalette({ tool, onToolChange, onClearAll, navigationOnl
     tool === 'bulb3' ? 'bulb3' :
     tool === 'bulb2' ? 'bulb2' :
     'bulb';
+
+  // Which switch-group icon to display on the main button
+  const switchIconType: ComponentType =
+    tool === 'switch2' ? 'switch2' : 'switch';
 
   const iconBtn = (t: Tool, children: React.ReactNode, label: string) => {
     const active = tool === t;
@@ -357,7 +367,66 @@ export function ComponentPalette({ tool, onToolChange, onClearAll, navigationOnl
       </div>
 
       {/* ── Vypínač ── */}
-      {compBtn('switch', 'Vypínač')}
+      <div ref={switchRef} className="relative" onMouseEnter={() => !switchOpen && setHovered('switch-group')} onMouseLeave={() => setHovered(null)}>
+        <button
+          onClick={() => { setSwitchOpen(o => !o); setHovered(null); }}
+          className="w-[42px] h-[42px] rounded-xl flex items-center justify-center transition-all cursor-pointer"
+          style={{ background: isSwitchActive ? NAVY : 'transparent' }}
+        >
+          <div style={{ filter: isSwitchActive ? 'brightness(0) invert(1)' : 'none' }}>
+            <PaletteIcon type={switchIconType} mode="schema" />
+          </div>
+        </button>
+        {hovered === 'switch-group' && !switchOpen && <Tooltip label="Vypínač / Přepínač" />}
+
+        {switchOpen && (
+          <div
+            className="absolute left-[52px] top-1/2 -translate-y-1/2 z-50 flex flex-col gap-1.5 p-2 rounded-2xl shadow-xl"
+            style={{ background: BG, minWidth: 150 }}
+          >
+            <div
+              className="absolute -left-[7px] top-1/2 -translate-y-1/2 w-0 h-0"
+              style={{
+                borderTop: '7px solid transparent',
+                borderBottom: '7px solid transparent',
+                borderRight: `7px solid ${BG}`,
+              }}
+            />
+
+            <button
+              onClick={() => { onToolChange('switch'); setSwitchOpen(false); }}
+              className="flex items-center gap-2 px-3 py-2 rounded-xl transition-all cursor-pointer hover:bg-zinc-100"
+              style={{
+                background: tool === 'switch' ? NAVY : 'transparent',
+                color: tool === 'switch' ? '#fff' : '#3f3f46',
+              }}
+            >
+              <span style={{ filter: tool === 'switch' ? 'brightness(0) invert(1)' : 'none' }}>
+                <PaletteIcon type="switch" mode="schema" />
+              </span>
+              <span className="whitespace-nowrap" style={{ fontSize: 12 }}>
+                Vypínač
+              </span>
+            </button>
+
+            <button
+              onClick={() => { onToolChange('switch2'); setSwitchOpen(false); }}
+              className="flex items-center gap-2 px-3 py-2 rounded-xl transition-all cursor-pointer hover:bg-zinc-100"
+              style={{
+                background: tool === 'switch2' ? NAVY : 'transparent',
+                color: tool === 'switch2' ? '#fff' : '#3f3f46',
+              }}
+            >
+              <span style={{ filter: tool === 'switch2' ? 'brightness(0) invert(1)' : 'none' }}>
+                <PaletteIcon type="switch2" mode="schema" />
+              </span>
+              <span className="whitespace-nowrap" style={{ fontSize: 12 }}>
+                Přepínač
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* ── Rezistor (submenu) ── */}
       <div ref={resistorRef} className="relative" onMouseEnter={() => !resistorOpen && setHovered('resistor-group')} onMouseLeave={() => setHovered(null)}>
