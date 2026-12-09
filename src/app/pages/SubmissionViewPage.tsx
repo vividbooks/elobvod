@@ -6,7 +6,7 @@ import { ComponentPalette, type Tool } from '../components/ComponentPalette';
 import { CircuitCanvas } from '../components/CircuitCanvas';
 import { Toaster } from '../components/ui/sonner';
 import { getSupabase } from '@/lib/supabase';
-import { CIRCUIT_ASSIGNMENTS_TABLE, CIRCUIT_SUBMISSIONS_TABLE } from '@/lib/circuitTables';
+import { CIRCUIT_ASSIGNMENTS_TABLE } from '@/lib/circuitTables';
 import { decodeCircuit } from '../utils/circuitUrl';
 import { assignmentInstructionDisplay } from '../utils/instructionSteps';
 import { useIsTouch, useToolbarScale } from '../hooks/editorChrome';
@@ -56,10 +56,9 @@ export default function SubmissionViewPage() {
     let cancelled = false;
     (async () => {
       try {
+        // Jedno odevzdání podle id z odkazu (databázová funkce).
         const { data: sub, error: e1 } = await supabase
-          .from(CIRCUIT_SUBMISSIONS_TABLE)
-          .select('*')
-          .eq('id', submissionId)
+          .rpc('circuit_submission_get', { p_id: submissionId })
           .maybeSingle();
         if (cancelled) return;
         if (e1 || !sub) {
