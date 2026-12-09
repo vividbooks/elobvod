@@ -19,7 +19,7 @@ import {
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { getSupabase } from '@/lib/supabase';
-import { CIRCUIT_ASSIGNMENTS_TABLE, CIRCUIT_SUBMISSIONS_TABLE } from '@/lib/circuitTables';
+import { CIRCUIT_ASSIGNMENTS_TABLE } from '@/lib/circuitTables';
 import { submissionPublicUrl } from '../utils/appUrl';
 import { assignmentInstructionDisplay } from '../utils/instructionSteps';
 import { useIsTouch, useToolbarScale } from '../hooks/editorChrome';
@@ -172,21 +172,18 @@ export default function StudentAssignmentPage() {
 
     setSubmitBusy(true);
     try {
-      const { data, error } = await supabase
-        .from(CIRCUIT_SUBMISSIONS_TABLE)
-        .insert({
-          assignment_id: assignmentId,
-          student_name: name,
-          circuit_encoded: encoded,
-          student_note: studentNote.trim(),
-        })
-        .select('id')
-        .single();
+      // Odevzdání přes databázovou funkci (vrací id nového odevzdání).
+      const { data: newId, error } = await supabase.rpc('circuit_submit', {
+        p_assignment_id: assignmentId,
+        p_student_name: name,
+        p_circuit_encoded: encoded,
+        p_student_note: studentNote.trim(),
+      });
 
       if (error) throw error;
-      if (!data?.id) throw new Error('Chybí ID odevzdání');
+      if (!newId) throw new Error('Chybí ID odevzdání');
 
-      setResultUrl(submissionPublicUrl(data.id));
+      setResultUrl(submissionPublicUrl(String(newId)));
       toast.success('Odevzdáno – zkopíruj odkaz pro učitele.');
     } catch (e) {
       console.error(e);
